@@ -168,10 +168,11 @@ export default function CapacityPanel({ network, demand, baselineDemand, service
           <span className="muted">
             Estimated train load &amp; station throughput · follows service day
           </span>
-          <div className="view-toggle">
+          <div className="view-toggle" role="group" aria-label="Capacity view">
             <button
               type="button"
               className={view === 'bars' ? 'active' : ''}
+              aria-pressed={view === 'bars'}
               onClick={() => setView('bars')}
             >
               Bars
@@ -179,6 +180,7 @@ export default function CapacityPanel({ network, demand, baselineDemand, service
             <button
               type="button"
               className={view === 'heatmap' ? 'active' : ''}
+              aria-pressed={view === 'heatmap'}
               onClick={() => setView('heatmap')}
             >
               Heatmap

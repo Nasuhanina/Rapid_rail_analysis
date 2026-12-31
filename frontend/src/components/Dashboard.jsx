@@ -4,6 +4,8 @@ import StationPanel from './StationPanel';
 import ForecastPanel from './ForecastPanel';
 import FrequencyPanel from './FrequencyPanel';
 import CapacityPanel from './CapacityPanel';
+import ModelComparison from './ModelComparison';
+import ScenarioPanel from './ScenarioPanel';
 import { formatDateRange, formatMonth } from '../utils';
 
 const compactNumber = new Intl.NumberFormat('en-US', {
@@ -63,13 +65,34 @@ export default function Dashboard({
     [network, demand]
   );
 
+  const tabs = ['insights', 'prediction', 'scenario'];
+  const handleTabKeyDown = (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const current = tabs.indexOf(activeTab);
+    let next = current;
+    if (event.key === 'ArrowRight') next = (current + 1) % tabs.length;
+    if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length;
+    if (event.key === 'Home') next = 0;
+    if (event.key === 'End') next = tabs.length - 1;
+    onChangeTab(tabs[next]);
+    requestAnimationFrame(() => document.getElementById(`tab-${tabs[next]}`)?.focus());
+  };
+
   return (
     <main className="dashboard">
-      <div className="dashboard-tabs" role="tablist" aria-label="Dashboard views">
+      <div
+        className="dashboard-tabs"
+        role="tablist"
+        aria-label="Dashboard views"
+        onKeyDown={handleTabKeyDown}
+      >
         <button
           type="button"
           role="tab"
+          id="tab-insights"
           aria-selected={activeTab === 'insights'}
+          tabIndex={activeTab === 'insights' ? 0 : -1}
           className={`tab-btn ${activeTab === 'insights' ? 'active' : ''}`}
           onClick={() => onChangeTab('insights')}
         >
@@ -87,7 +110,9 @@ export default function Dashboard({
         <button
           type="button"
           role="tab"
+          id="tab-prediction"
           aria-selected={activeTab === 'prediction'}
+          tabIndex={activeTab === 'prediction' ? 0 : -1}
           className={`tab-btn ${activeTab === 'prediction' ? 'active' : ''}`}
           onClick={() => onChangeTab('prediction')}
         >
@@ -103,16 +128,48 @@ export default function Dashboard({
           </svg>
           Prediction
         </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-scenario"
+          aria-selected={activeTab === 'scenario'}
+          tabIndex={activeTab === 'scenario' ? 0 : -1}
+          className={`tab-btn ${activeTab === 'scenario' ? 'active' : ''}`}
+          onClick={() => onChangeTab('scenario')}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path
+              d="M4 7h10M18 7h2M4 17h2M10 17h10M12 4v6M8 14v6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+          Scenario
+        </button>
       </div>
 
       {activeTab === 'prediction' ? (
-        <ForecastPanel
+        <>
+          <ForecastPanel
+            network={network}
+            onSelectStop={(stop) => {
+              onSelectStop(stop);
+              onChangeTab('insights');
+            }}
+            onShowLine={onShowLine}
+          />
+          <ModelComparison />
+        </>
+      ) : activeTab === 'scenario' ? (
+        <ScenarioPanel
           network={network}
-          onSelectStop={(stop) => {
-            onSelectStop(stop);
-            onChangeTab('insights');
-          }}
-          onShowLine={onShowLine}
+          demand={demand}
+          baselineDemand={baselineDemand ?? demand}
+          service={timeline.service}
+          onChangeService={timeline.onChangeService}
+          month={month}
         />
       ) : (
         <>

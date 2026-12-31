@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { fetchJson } from './api';
 import Dashboard from './components/Dashboard';
 import MapModal from './components/MapModal';
 import MonthFilter from './components/MonthFilter';
@@ -11,23 +12,36 @@ function currentServiceDay() {
   return 'MonFri';
 }
 
+function readInitialParams() {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab');
+  return {
+    tab: ['prediction', 'scenario'].includes(tab) ? tab : 'insights',
+    month: params.get('month') || 'all',
+    station: params.get('station') || null,
+  };
+}
+
 export default function App() {
+  const [initial] = useState(readInitialParams);
   const [network, setNetwork] = useState(null);
   const [demand, setDemand] = useState(null);
   const [meta, setMeta] = useState(null);
-  const [month, setMonth] = useState('all');
+  const [month, setMonth] = useState(initial.month);
   const [monthDemand, setMonthDemand] = useState(null);
   const [error, setError] = useState(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [selectedRoutes, setSelectedRoutes] = useState([]);
   const [selectedStop, setSelectedStop] = useState(null);
   const [mapOpen, setMapOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState('insights');
+  const [activeTab, setActiveTab] = useState(initial.tab);
   const [showTrains, setShowTrains] = useState(true);
   const [showStationCapacity, setShowStationCapacity] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [service, setService] = useState(currentServiceDay);
   const [stepMode, setStepMode] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const { timeRef, displayTime, setTime, stepForward } = useSimulation({
     playing,
@@ -37,18 +51,11 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    setError(null);
     Promise.all([
-      fetch('/api/network').then((res) => {
-        if (!res.ok) throw new Error('Could not load network data');
-        return res.json();
-      }),
-      fetch('/api/demand').then((res) => {
-        if (!res.ok) throw new Error('Could not load demand data');
-        return res.json();
-      }),
-      fetch('/api/meta')
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
+      fetchJson('/api/network', 'network data'),
+      fetchJson('/api/demand', 'demand data'),
+      fetchJson('/api/meta', 'metadata').catch(() => null),
     ])
       .then(([networkData, demandData, metaData]) => {
         if (cancelled) return;
@@ -62,7 +69,36 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [retryTick]);
+
+  useEffect(() => {
+    if (!network || selectedStop) return;
+    const stationId = initial.station;
+    if (!stationId) return;
+    const stop = network.stops.find((item) => item.id === stationId);
+    if (stop) setSelectedStop(stop);
+  }, [network, selectedStop, initial]);
+
+  useEffect(() => {
+    if (!meta?.months?.length) return;
+    if (month !== 'all' && !meta.months.includes(month)) setMonth('all');
+  }, [meta, month]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (activeTab !== 'insights') params.set('tab', activeTab);
+    else params.delete('tab');
+    if (month !== 'all') params.set('month', month);
+    else params.delete('month');
+    if (selectedStop) params.set('station', selectedStop.id);
+    else params.delete('station');
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+    );
+  }, [activeTab, month, selectedStop]);
 
   useEffect(() => {
     if (month === 'all') {
@@ -71,11 +107,7 @@ export default function App() {
     }
     let cancelled = false;
     setMonthDemand(null);
-    fetch(`/api/summary?month=${encodeURIComponent(month)}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('month summary');
-        return res.json();
-      })
+    fetchJson(`/api/summary?month=${encodeURIComponent(month)}`, 'month summary')
       .then((data) => {
         if (!cancelled) setMonthDemand(data.demand ?? {});
       })
@@ -86,6 +118,34 @@ export default function App() {
       cancelled = true;
     };
   }, [month]);
+
+  const copyLink = useCallback(() => {
+    const url = window.location.href;
+    const markCopied = () => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    };
+    const fallbackCopy = () => {
+      const input = document.createElement('textarea');
+      input.value = url;
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      try {
+        document.execCommand('copy');
+        markCopied();
+      } catch {
+        /* clipboard unavailable */
+      }
+      document.body.removeChild(input);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).then(markCopied).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  }, []);
 
   const activeDemand = month === 'all' ? demand : monthDemand ?? demand;
   const months = useMemo(() => meta?.months ?? [], [meta]);
@@ -152,6 +212,14 @@ export default function App() {
           )}
           <button
             type="button"
+            className="ghost-btn"
+            onClick={copyLink}
+            title="Copy a shareable link to this view"
+          >
+            {copied ? 'Link copied' : 'Copy link'}
+          </button>
+          <button
+            type="button"
             className="primary-btn"
             onClick={openMap}
             disabled={!network || !demand}
@@ -167,9 +235,31 @@ export default function App() {
         </div>
       </header>
 
-      {error && <div className="page-message error">{error}</div>}
+      {error && (
+        <div className="page-message error" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => setRetryTick((value) => value + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      )}
       {!error && (!network || !demand) && (
-        <div className="page-message">Loading rail network…</div>
+        <div className="dashboard" aria-busy="true">
+          <span className="sr-only" role="status">
+            Loading rail network…
+          </span>
+          <div className="summary-strip">
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className="skeleton skeleton-card" />
+            ))}
+          </div>
+          <div className="skeleton skeleton-panel" />
+          <div className="skeleton skeleton-panel" />
+        </div>
       )}
 
       {network && demand && (

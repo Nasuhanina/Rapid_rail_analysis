@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import MapView from './MapView';
 import TimelineControls from './TimelineControls';
 import { formatDateRange } from '../utils';
@@ -21,10 +21,34 @@ export default function MapModal({
   timeline,
   meta,
 }) {
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
+
   useEffect(() => {
     if (!open) return undefined;
+    const previouslyFocused = document.activeElement;
+    closeRef.current?.focus();
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll(
+          'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     const previousOverflow = document.body.style.overflow;
@@ -32,6 +56,9 @@ export default function MapModal({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
+      if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+        previouslyFocused.focus();
+      }
     };
   }, [open, onClose]);
 
@@ -76,7 +103,13 @@ export default function MapModal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="map-modal" role="dialog" aria-modal="true" aria-label="Live rail map">
+      <div
+        className="map-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="map-modal-title"
+        ref={dialogRef}
+      >
         <header className="modal-head">
           <div className="modal-title">
             <span
@@ -87,7 +120,7 @@ export default function MapModal({
             />
             <div>
               <span className="eyebrow">Live network map</span>
-              <strong>{title}</strong>
+              <strong id="map-modal-title">{title}</strong>
               {frequencyLabel && <span className="modal-frequency">{frequencyLabel}</span>}
             </div>
           </div>
@@ -141,7 +174,13 @@ export default function MapModal({
             </button>
           </div>
 
-          <button type="button" className="modal-close" onClick={onClose} aria-label="Close map">
+          <button
+            type="button"
+            className="modal-close"
+            onClick={onClose}
+            aria-label="Close map"
+            ref={closeRef}
+          >
             ×
           </button>
         </header>

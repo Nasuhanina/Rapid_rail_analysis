@@ -58,6 +58,7 @@ export default function FrequencyPanel({ network, service, onChangeService }) {
                 key={option.value}
                 type="button"
                 className={service === option.value ? 'active' : ''}
+                aria-pressed={service === option.value}
                 onClick={() => onChangeService(option.value)}
               >
                 {option.label}

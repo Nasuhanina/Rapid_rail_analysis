@@ -1,7 +1,9 @@
 import bisect
 import csv
+import gzip
 import json
 import math
+import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -16,6 +18,30 @@ SERVICES = {"MonFri", "Sat", "Sun"}
 
 app = Flask(__name__)
 CORS(app)
+
+
+@app.after_request
+def compress_response(response):
+    if response.direct_passthrough or response.status_code != 200:
+        return response
+    if "Content-Encoding" in response.headers:
+        return response
+    if "gzip" not in request.headers.get("Accept-Encoding", "").lower():
+        return response
+    mimetype = response.mimetype or ""
+    if not (
+        mimetype.startswith("text/")
+        or mimetype in ("application/json", "application/javascript", "image/svg+xml")
+    ):
+        return response
+    data = response.get_data()
+    if len(data) < 1024:
+        return response
+    response.set_data(gzip.compress(data, compresslevel=6))
+    response.headers["Content-Encoding"] = "gzip"
+    response.headers["Content-Length"] = str(len(response.get_data()))
+    response.headers["Vary"] = "Accept-Encoding"
+    return response
 
 with open(DATA_DIR / "network.json", encoding="utf-8") as f:
     NETWORK = json.load(f)
@@ -739,4 +765,6 @@ def serve_frontend(path=""):
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    debug = os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host="127.0.0.1", port=port, debug=debug)

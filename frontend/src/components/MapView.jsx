@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { buildShapeIndex, computeTrains, formatClock, hourDemandWeight } from '../simulation';
 import { STATION_CAPACITY, capacityColor } from '../utils';
 
+const STATION_RADIUS = 4.5;
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 const MAPBOX_STYLE = 'mapbox/light-v11';
 const BASEMAP = `https://api.mapbox.com/styles/v1/${MAPBOX_STYLE}/tiles/512/{z}/{x}/{y}?access_token=${MAPBOX_TOKEN}`;
@@ -166,7 +167,7 @@ export default function MapView({
         .map((stop) => {
           const stats = demand?.[stop.id]?.weekday;
           const boardings = stats?.boardings;
-          const radius = Math.min(7.5, 3.2 + Math.log10((boardings ?? 0) + 1) * 0.8);
+          const radius = STATION_RADIUS;
           const demandLabel =
             boardings == null
               ? 'no ridership data'
@@ -212,7 +213,10 @@ export default function MapView({
       network.routes.map((route) => [route.id, route.name])
     );
 
-    const updateStations = () => {
+    let lastRendered = null;
+    const updateStations = (force = false) => {
+      if (!force && timeRef.current === lastRendered) return;
+      lastRendered = timeRef.current;
       const factor = timeLoadFactor(timeRef.current);
       const clock = formatClock(timeRef.current);
       for (const [routeId, layer] of routeLayersRef.current) {
@@ -228,14 +232,13 @@ export default function MapView({
           const dailyUtilization = total != null ? total / STATION_CAPACITY : 0;
           const utilization = dailyUtilization * factor;
           const color = total != null ? capacityColor(utilization) : '#94a3b8';
-          const dotRadius = Math.min(7.5, 3.2 + Math.log10((entries ?? 0) + 1) * 0.8);
 
-          marker.setRadius(dotRadius);
+          marker.setRadius(STATION_RADIUS);
           marker.setStyle({
             opacity: active ? 1 : 0.1,
             fillOpacity: active ? 1 : 0.12,
           });
-          halo.setRadius(dotRadius + 5 + Math.min(11, utilization * 13));
+          halo.setRadius(STATION_RADIUS + 5 + Math.min(11, utilization * 13));
           const visible = showStationCapacity && active;
           halo.setStyle({
             color,
@@ -269,9 +272,16 @@ export default function MapView({
         line.setStyle({ opacity: active ? 0.85 : 0.08, weight: active ? 5 : 3 })
       );
     }
-    updateStations();
-    const timer = setInterval(updateStations, 1000);
-    return () => clearInterval(timer);
+    updateStations(true);
+    const timer = setInterval(() => updateStations(), 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') updateStations(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [selectedRoutes, service, demand, network, timeRef, showStationCapacity]);
 
   useEffect(() => {
@@ -325,35 +335,51 @@ export default function MapView({
       return true;
     };
 
+    const reducedMotion = Boolean(
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    );
     let raf;
-    const tick = () => {
-      if (resetCanvas()) {
-        const width = canvas.clientWidth;
-        const height = canvas.clientHeight;
-        const trains = computeTrains(
-          network,
-          shapes,
-          timeRef.current,
-          service,
-          selectedRoutes
-        );
+    let lastTime = null;
+    const drawFrame = () => {
+      if (!resetCanvas()) return;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      const trains = computeTrains(
+        network,
+        shapes,
+        timeRef.current,
+        service,
+        selectedRoutes
+      );
 
-        for (const train of trains) {
-          const point = map.latLngToContainerPoint([train.lat, train.lon]);
-          if (
-            point.x < -40 ||
-            point.y < -40 ||
-            point.x > width + 40 ||
-            point.y > height + 40
-          ) {
-            continue;
-          }
-          ctx.save();
-          ctx.translate(point.x, point.y);
-          ctx.rotate(train.angle);
-          drawTrain(ctx, train.occupancy, routeColors[train.routeId] ?? '#38bdf8');
-          ctx.restore();
+      for (const train of trains) {
+        const point = map.latLngToContainerPoint([train.lat, train.lon]);
+        if (
+          point.x < -40 ||
+          point.y < -40 ||
+          point.x > width + 40 ||
+          point.y > height + 40
+        ) {
+          continue;
         }
+        ctx.save();
+        ctx.translate(point.x, point.y);
+        ctx.rotate(train.angle);
+        drawTrain(ctx, train.occupancy, routeColors[train.routeId] ?? '#38bdf8');
+        ctx.restore();
+      }
+      lastTime = timeRef.current;
+    };
+    drawFrame();
+    map.on('move zoom resize', drawFrame);
+
+    const tick = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        timeRef.current !== lastTime &&
+        (!reducedMotion || Math.abs(timeRef.current - lastTime) >= 60)
+      ) {
+        drawFrame();
       }
       raf = requestAnimationFrame(tick);
     };
@@ -361,6 +387,7 @@ export default function MapView({
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
+      map.off('move zoom resize', drawFrame);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };

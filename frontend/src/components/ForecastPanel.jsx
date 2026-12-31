@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { fetchJson } from '../api';
 import { formatDate } from '../utils';
 import ForecastStationChart from './ForecastStationChart';
 import ForecastLineChart from './ForecastLineChart';
@@ -57,6 +58,7 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedStationId, setSelectedStationId] = useState(null);
   const [selectedLineId, setSelectedLineId] = useState(null);
+  const dayTabRefs = useRef([]);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [lineHistory, setLineHistory] = useState([]);
@@ -71,13 +73,10 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
     setActiveIndex(0);
     setSelectedStationId(null);
     setSelectedLineId(null);
-    fetch(
-      `/api/forecast/range?start=${encodeURIComponent(startDate)}&days=5`
+    fetchJson(
+      `/api/forecast/range?start=${encodeURIComponent(startDate)}&days=5`,
+      'forecast'
     )
-      .then((res) => {
-        if (!res.ok) throw new Error('Could not load forecast');
-        return res.json();
-      })
       .then((data) => {
         if (cancelled) return;
         setForecasts(data.days ?? []);
@@ -96,7 +95,7 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
 
   useEffect(() => {
     setSelectedStationId(null);
-  }, [activeIndex, startDate]);
+  }, [startDate]);
 
   useEffect(() => {
     if (!selectedStationId) {
@@ -106,11 +105,10 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
     let cancelled = false;
     setHistory([]);
     setHistoryLoading(true);
-    fetch(`/api/demand/daily/${encodeURIComponent(selectedStationId)}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('station history');
-        return res.json();
-      })
+    fetchJson(
+      `/api/demand/daily/${encodeURIComponent(selectedStationId)}`,
+      'station history'
+    )
       .then((data) => {
         if (!cancelled) setHistory(data.days ?? []);
       })
@@ -133,11 +131,10 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
     let cancelled = false;
     setLineHistory([]);
     setLineHistoryLoading(true);
-    fetch(`/api/line/daily/${encodeURIComponent(selectedLineId)}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('line history');
-        return res.json();
-      })
+    fetchJson(
+      `/api/line/daily/${encodeURIComponent(selectedLineId)}`,
+      'line history'
+    )
       .then((data) => {
         if (!cancelled) setLineHistory(data.days ?? []);
       })
@@ -195,13 +192,34 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
       {error && <p className="forecast-empty error">{error}</p>}
 
       {!loading && !error && forecasts.length > 0 && (
-        <div className="forecast-days" role="tablist" aria-label="Forecast days">
+        <div
+          className="forecast-days"
+          role="tablist"
+          aria-label="Forecast days"
+          onKeyDown={(event) => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const current = activeIndex;
+            let next = current;
+            if (event.key === 'ArrowRight') next = (current + 1) % forecasts.length;
+            if (event.key === 'ArrowLeft')
+              next = (current - 1 + forecasts.length) % forecasts.length;
+            if (event.key === 'Home') next = 0;
+            if (event.key === 'End') next = forecasts.length - 1;
+            setActiveIndex(next);
+            requestAnimationFrame(() => dayTabRefs.current[next]?.focus());
+          }}
+        >
           {forecasts.map((day, index) => (
             <button
               key={day.date}
+              ref={(node) => {
+                dayTabRefs.current[index] = node;
+              }}
               type="button"
               role="tab"
               aria-selected={index === activeIndex}
+              tabIndex={index === activeIndex ? 0 : -1}
               className={`forecast-day ${index === activeIndex ? 'active' : ''}`}
               onClick={() => setActiveIndex(index)}
             >
@@ -253,7 +271,7 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
             <div className="forecast-lines">
               <div className="forecast-section-head">
                 <span className="eyebrow">Predicted peak train capacity</span>
-                <span className="muted">Click a line to open map</span>
+                <span className="muted">Click a line for details</span>
               </div>
               <div className="capacity-list">
                 {forecast.lines.map((line) => (
@@ -263,7 +281,8 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
                     className={`capacity-row ${
                       selectedLineId === line.routeId ? 'active' : ''
                     }`}
-                    title={`Show ${line.name} predicted graph`}
+                    title={`Show ${line.name} prediction details`}
+                    aria-expanded={selectedLineId === line.routeId}
                     onClick={() => {
                       setSelectedStationId(null);
                       setSelectedLineId((previous) =>
@@ -304,7 +323,8 @@ export default function ForecastPanel({ network, onSelectStop, onShowLine }) {
                     className={`forecast-station ${
                       selectedStationId === station.stopId ? 'active' : ''
                     }`}
-                    title="Show predicted chart"
+                    title={`Show ${station.name.trim()} prediction chart`}
+                    aria-expanded={selectedStationId === station.stopId}
                     onClick={() => {
                       setSelectedLineId(null);
                       setSelectedStationId((previous) =>

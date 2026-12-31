@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { fetchJson } from '../api';
 import DemandChart from './DemandChart';
 import { formatDateRange, formatMonth } from '../utils';
 
@@ -60,11 +61,10 @@ export default function StationPanel({
     let cancelled = false;
     setMonthly([]);
     setLoading(true);
-    fetch(`/api/demand/daily/${encodeURIComponent(selectedStop.id)}`)
-      .then((res) => {
-        if (!res.ok) throw new Error('daily demand');
-        return res.json();
-      })
+    fetchJson(
+      `/api/demand/daily/${encodeURIComponent(selectedStop.id)}`,
+      'daily demand'
+    )
       .then((data) => {
         if (cancelled) return;
         const days = data.days ?? [];
@@ -160,7 +160,12 @@ export default function StationPanel({
           </div>
         </div>
         {loading ? (
-          <p className="chart-empty">Loading ridership data…</p>
+          <>
+            <span className="sr-only" role="status">
+              Loading ridership data…
+            </span>
+            <div className="skeleton skeleton-panel" aria-hidden="true" />
+          </>
         ) : monthly.length > 0 ? (
           <DemandChart days={monthly} />
         ) : (

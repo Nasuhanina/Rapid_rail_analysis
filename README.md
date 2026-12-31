@@ -21,6 +21,7 @@ The app combines:
   - Heatmaps: lines × hours and top 10 stations × hours
 - **Station insights**: average weekday/weekend entries and exits, monthly chart (or daily chart when a month is selected), model/date notes when exits are missing.
 - Data source footer with ridership coverage and GTFS calendar validity.
+- Shareable URL state (`?tab=prediction&month=YYYY-MM&station=STOP_ID`) plus a **Copy link** button.
 
 ### Prediction tab
 - 5-day forecast starting from today (or chosen start date), day-by-day selector.
@@ -31,12 +32,27 @@ The app combines:
   - Predicted peak train occupancy %
 - Predicted busiest stations; click a station to expand a chart with the last 30 days actual values plus the predicted value.
 - Forecast date picker; ignores the dashboard month filter by design.
+- Collapsible **model validation** panel comparing ML vs heuristic on the last 28 days (metrics + network daily chart from `/api/model-comparison`).
+
+### Scenario tab
+Two what-if modes for the selected service day:
+- **Line breakdown & headway stretch**: pick a line to break down and a stretched headway (slider from its baseline peak headway up to 30 min + 5/10/15/20 min presets; stretch only, never shorter than the GTFS baseline). Trains run at that headway across stretched windows; windows already longer than the selected headway keep their original frequency.
+  - Results: peak train load before/after, trains per hour, peak and daily capacity, passengers left behind per peak hour, frequency needed (headway + trains/hour per direction at 100% and 90% comfort, extra trains), average wait, scheduled trips per day.
+  - **Train capacity impact**: before/after load bars for the affected line with over-capacity warning.
+  - **Station capacity impact**: top affected stations with before/after utilization, status (OK / High / Over capacity) and parallel-line alternatives at interchanges.
+  - Assumptions: demand unchanged on the line, train load scales inversely with headway, station crowding scales with the headway ratio; no modal shift modeled.
+- **Demand surge at a location**: searchable station picker, a single **surge hour** (any of the 24 hours; hours outside GTFS service are flagged and assume late-night trains at the line's last regular headway), **surge direction** (Leaving = entries/boardings after an event, Arriving = exits/alightings during an event, Both), and a surge size as % increase (10–500%) or absolute **event crowd** size (1k–100k riders, presets up to 100k).
+  - Event example: New Year's Eve at Bukit Bintang → Leaving, 00:00–01:00, Event crowd.
+  - Results: initial station entries/exits before surge (daily and for the surge hour), extra demand in the surge hour, train load before/after, passengers left behind (+ spare seats/hour and the surge size where left-behind starts), **frequency needed** (headway + trains/hour per direction at 100% and 90% comfort, extra trains vs current frequency), station load for that hour, daily line ridership.
+  - **Train capacity impact**: hourly headway from GTFS for the chosen hour (or assumed late-night headway), before/after load bars and hourly demand per direction vs seats/hour.
+  - **Station capacity impact**: surge-hour entries/exits and volume before/after against hourly station reference, full-day totals including the hourly surge, interchange alternatives.
+  - Assumptions: surge occurs only in the selected hour and direction, baseline hourly shares use time-of-day demand weights, half of extra riders travel each direction, frequency/timetable unchanged, no modal shift modeled.
 
 ### Live map modal
 - Mapbox light basemap (needs `VITE_MAPBOX_TOKEN`; shows a warning without one, rail overlay still works).
 - Multi-line selection chips; route colors follow Rapid KL line colors.
 - Moving trains with occupancy bar/color (green → yellow → orange → red).
-- Station markers sized by ridership with **station capacity rings** that follow the simulation time of day.
+- Fixed-size station markers with **station capacity rings** (ring size/color) that follow the simulation time of day.
 - Toggles to show/hide moving trains and station capacity rings.
 - Legend for train occupancy and station capacity; station tooltips with entries/exits and estimated load at the current simulated time.
 - Compact playback controls including 10-minute snapshot steps.
@@ -60,6 +76,10 @@ frontend/                   React + Vite + Leaflet + Mapbox basemap
       ForecastPanel.jsx     5-day prediction panel
       ForecastLineChart.jsx historical + predicted line chart
       ForecastStationChart.jsx historical + predicted station chart
+      ModelComparison.jsx   collapsible ML vs heuristic validation panel
+      ScenarioPanel.jsx     scenario tab shell + line breakdown / headway mode
+      DemandSurgePanel.jsx  demand surge at a selected station mode
+      ScenarioStationMeter.jsx station before/after capacity meter
       StationPanel.jsx      station stats + monthly/daily chart
       DemandChart.jsx       SVG ridership chart
       CapacityPanel.jsx     capacity bars + heatmaps
@@ -68,6 +88,8 @@ frontend/                   React + Vite + Leaflet + Mapbox basemap
       MapView.jsx           Leaflet map, station layers, train/station canvas animation
       TimelineControls.jsx  clock, play/pause, speed, day, snapshot controls
       MonthFilter.jsx       custom month dropdown
+    api.js                  cached JSON fetch helper
+    scenario.js             disruption scenario calculations
     simulation.js           GTFS-based train simulation + time helpers
     useSimulation.js        simulation clock hook
     utils.js                date/capacity helpers
@@ -103,7 +125,10 @@ Run the Flask server (also serves `frontend/dist` if built):
 ```powershell
 .\venv\Scripts\python.exe backend\app.py
 # http://127.0.0.1:5000
+# set FLASK_DEBUG=1 for debug mode, PORT to change the port
 ```
+
+JSON and text responses are gzip-compressed when the client sends `Accept-Encoding: gzip`.
 
 ### 2. Frontend (React)
 

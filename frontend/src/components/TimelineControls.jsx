@@ -59,6 +59,7 @@ export default function TimelineControls({
           type="button"
           title="Advance in 10-minute snapshot steps"
           className={`step-toggle ${stepMode ? 'active' : ''}`}
+          aria-pressed={stepMode}
           onClick={onToggleStepMode}
         >
           10-min steps
@@ -89,6 +90,7 @@ export default function TimelineControls({
               type="button"
               title={option.hint}
               className={speed === option.value ? 'active' : ''}
+              aria-pressed={speed === option.value}
               onClick={() => onChangeSpeed(option.value)}
             >
               ×{option.value}
@@ -101,6 +103,8 @@ export default function TimelineControls({
               key={option.value}
               type="button"
               className={service === option.value ? 'active' : ''}
+              aria-pressed={service === option.value}
+              aria-label={`${option.label} service`}
               onClick={() => onChangeService(option.value)}
             >
               {option.short}
@@ -153,6 +157,7 @@ export default function TimelineControls({
               type="button"
               title={option.hint}
               className={speed === option.value ? 'active' : ''}
+              aria-pressed={speed === option.value}
               onClick={() => onChangeSpeed(option.value)}
             >
               ×{option.value}
@@ -169,6 +174,7 @@ export default function TimelineControls({
               key={option.value}
               type="button"
               className={service === option.value ? 'active' : ''}
+              aria-pressed={service === option.value}
               onClick={() => onChangeService(option.value)}
             >
               {option.label}
@@ -184,6 +190,7 @@ export default function TimelineControls({
             type="button"
             title="Advance the simulation in 10-minute jumps"
             className={stepMode ? 'active' : ''}
+            aria-pressed={stepMode}
             onClick={onToggleStepMode}
           >
             10-min steps
